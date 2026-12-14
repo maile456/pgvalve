@@ -1,0 +1,26 @@
+# pgvalve configuration — PostgreSQL Wire-Protocol Safety Valve
+# Modes: observe | guard | strict | readonly
+mode: guard
+
+# Runtime N+1 storm & latency thresholds
+n_plus_one_threshold: 5
+n_plus_one_window_ms: 500
+n_plus_one_distinct: 3
+slow_query_ms: 200
+
+# Tables exempt from destructive & DDL rules (glob patterns)
+allow_tables:
+  - tmp_*
+  - _prisma_migrations
+
+# Per-rule overrides: off | warn | block
+rules:
+  PV001: block  # DROP TABLE / DATABASE / SCHEMA
+  PV002: block  # TRUNCATE TABLE
+  PV003: block  # DELETE without WHERE or tautology (WHERE 1=1)
+  PV004: block  # UPDATE without WHERE or tautology
+  PV101: block  # CREATE INDEX without CONCURRENTLY (SHARE lock)
+  PV102: block  # DROP INDEX without CONCURRENTLY (ACCESS EXCLUSIVE)
+  PV103: warn   # ADD CONSTRAINT CHECK / FK without NOT VALID
+  PV109: warn   # ALTER TABLE without SET [LOCAL] lock_timeout
+  PV201: warn   # Unbounded SELECT * without WHERE or LIMIT

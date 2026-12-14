@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>pgvalve — PostgreSQL Wire Safety Valve</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #111827;
+    --panel-2: #161f30;
+    --border: #243045;
+    --text: #e5edf8;
+    --muted: #8b9bb4;
+    --green: #22c55e;
+    --yellow: #f59e0b;
+    --red: #ef4444;
+    --cyan: #38bdf8;
+    --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 22px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { margin: 0; font-size: 18px; letter-spacing: -0.02em; }
+  .brand .sub { color: var(--muted); font-size: 12px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .mode-group { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .mode-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    padding: 6px 11px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+  .mode-btn.active { background: var(--cyan); color: #04101d; }
+  .mode-btn.active[data-mode="readonly"] { background: var(--purple); color: #090418; }
+  .mode-btn.active[data-mode="strict"] { background: var(--red); color: #fff; }
+  .btn {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 11px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .btn:hover { border-color: var(--cyan); }
+  main { padding: 18px 22px; max-width: 1440px; margin: 0 auto; }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .card .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .card .val { font-size: 28px; font-weight: 700; margin-top: 4px; }
+  .val.red { color: var(--red); }
+  .val.yellow { color: var(--yellow); }
+  .val.green { color: var(--green); }
+  .val.cyan { color: var(--cyan); }
+  .grid { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; }
+  @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel-2);
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .filters { display: flex; gap: 6px; }
+  .pill {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .pill.active { background: var(--cyan); color: #04101d; border-color: var(--cyan); font-weight: 600; }
+  .stream { max-height: 620px; overflow-y: auto; }
+  .row {
+    padding: 10px 14px;
+    border-bottom: 1px solid rgba(36,48,69,0.55);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .row:hover { background: rgba(56,189,248,0.04); }
+  .row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 5px;
+    text-transform: uppercase;
+  }
+  .badge.allow { background: rgba(34,197,94,0.16); color: var(--green); }
+  .badge.warn { background: rgba(245,158,11,0.18); color: var(--yellow); }
+  .badge.block { background: rgba(239,68,68,0.22); color: #fca5a5; }
+  .badge.lock { background: rgba(167,139,250,0.18); color: var(--purple); }
+  .badge.proto { background: rgba(56,189,248,0.12); color: var(--cyan); font-weight: 600; }
+  .sql { font-size: 12.5px; color: #dbe7f6; word-break: break-word; white-space: pre-wrap; }
+  .meta { font-size: 11.5px; color: var(--muted); }
+  .finding-box {
+    margin-top: 3px;
+    padding: 6px 9px;
+    border-radius: 6px;
+    background: rgba(239,68,68,0.08);
+    border-left: 3px solid var(--red);
+    font-size: 12px;
+  }
+  .finding-box.warn {
+    background: rgba(245,158,11,0.08);
+    border-left-color: var(--yellow);
+  }
+  .fix { color: var(--cyan); margin-top: 2px; font-size: 11.5px; }
+  .stack { display: flex; flex-direction: column; gap: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid rgba(36,48,69,0.55); text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
+  .empty { padding: 20px; text-align: center; color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="dot" id="liveDot"></div>
+    <div>
+      <h1>pgvalve</h1>
+      <div class="sub mono" id="routeInfo">connecting...</div>
+    </div>
+  </div>
+  <div class="controls">
+    <div class="mode-group" id="modeGroup">
+      <button class="mode-btn" data-mode="observe">observe</button>
+      <button class="mode-btn" data-mode="guard">guard</button>
+      <button class="mode-btn" data-mode="strict">strict</button>
+      <button class="mode-btn" data-mode="readonly">readonly</button>
+    </div>
+    <button class="btn" id="resetBtn">Reset</button>
+  </div>
+</header>
+
+<main>
+  <section class="stats">
+    <div class="card"><div class="label">Total Queries</div><div class="val cyan" id="sTotal">0</div></div>
+    <div class="card"><div class="label">Blocked</div><div class="val red" id="sBlocked">0</div></div>
+    <div class="card"><div class="label">Warned</div><div class="val yellow" id="sWarned">0</div></div>
+    <div class="card"><div class="label">N+1 / Dup Bursts</div><div class="val yellow" id="sBursts">0</div></div>
+    <div class="card"><div class="label">Active Conns</div><div class="val green" id="sConns">0</div></div>
+  </section>
+
+  <div class="grid">
+    <section class="panel">
+      <div class="panel-head">
+        <span>Live Wire Query Stream</span>
+        <div class="filters" id="filters">
+          <button class="pill active" data-filter="all">All</button>
+          <button class="pill" data-filter="block">Blocked</button>
+          <button class="pill" data-filter="warn">Warned</button>
+          <button class="pill" data-filter="allow">Allowed</button>
+        </div>
+      </div>
+      <div class="stream" id="stream"></div>
+    </section>
+
+    <div class="stack">
+      <section class="panel">
+        <div class="panel-head"><span>N+1 &amp; Duplicate Burst Alerts</span></div>
+        <div id="bursts"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><span>Top Query Fingerprints</span></div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr><th>Count</th><th>Total ms</th><th>P95 ms</th><th>Shape</th></tr>
+            </thead>
+            <tbody id="topBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>
+let state = { recent_events: [], burst_alerts: [], top_queries: [], mode: 'guard' };
+let filter = 'all';
+
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function render() {
+  document.getElementById('routeInfo').textContent = (state.listen_addr || '') + '  →  ' + (state.upstream_addr || '');
+  document.getElementById('sTotal').textContent = state.total_queries || 0;
+  document.getElementById('sBlocked').textContent = state.blocked_count || 0;
+  document.getElementById('sWarned').textContent = state.warned_count || 0;
+  document.getElementById('sBursts').textContent = (state.burst_alerts || []).length;
+  document.getElementById('sConns').textContent = state.active_conns || 0;
+
+  document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.mode === state.mode);
+  });
+
+  const evs = (state.recent_events || []).slice().reverse().filter(ev => filter === 'all' || ev.action === filter);
+  const streamEl = document.getElementById('stream');
+  if (evs.length === 0) {
+    streamEl.innerHTML = '<div class="empty">Waiting for PostgreSQL wire traffic...</div>';
+  } else {
+    streamEl.innerHTML = evs.slice(0, 120).map(ev => {
+      const fHtml = (ev.findings || []).map(f => {
+        const cls = f.action === 'block' ? 'finding-box' : 'finding-box warn';
+        const lock = f.lock_mode ? ` <span class="badge lock">${esc(f.lock_mode)}</span>` : '';
+        const fix = f.safe_fix ? `<div class="fix">Fix: ${esc(f.safe_fix)}</div>` : '';
+        return `<div class="${cls}"><b>${esc(f.rule_id)}</b> ${esc(f.message)}${lock}${fix}</div>`;
+      }).join('');
+      const params = ev.params && ev.params.length ? ` · params=[${esc(ev.params.join(', '))}]` : '';
+      return `<div class="row">
+        <div class="row-top">
+          <div>
+            <span class="badge ${esc(ev.action)}">${esc(ev.action)}</span>
+            <span class="badge proto">${esc(ev.protocol)}</span>
+            <span class="meta mono"> #${ev.id} · ${esc(ev.command || 'SQL')} · ${Number(ev.duration_ms || 0).toFixed(2)}ms${params}</span>
+          </div>
+          <div class="meta">${esc(ev.application_name || ev.user || '')}</div>
+        </div>
+        <div class="sql mono">${esc(ev.sql)}</div>
+        ${fHtml}
+      </div>`;
+    }).join('');
+  }
+
+  const bursts = state.burst_alerts || [];
+  const burstEl = document.getElementById('bursts');
+  if (bursts.length === 0) {
+    burstEl.innerHTML = '<div class="empty">No N+1 or duplicate query bursts detected.</div>';
+  } else {
+    burstEl.innerHTML = bursts.map(a => `
+      <div class="row">
+        <div class="row-top">
+          <span class="badge warn">${esc(a.rule_id)} · ${a.count}x in ${a.window_ms}ms</span>
+          <span class="meta">${a.distinct_params} distinct param sets · ${Number(a.total_ms || 0).toFixed(1)}ms</span>
+        </div>
+        <div class="sql mono">${esc(a.fingerprint)}</div>
+        ${a.sample_params && a.sample_params.length ? `<div class="meta mono">Samples: [${esc(a.sample_params.join(', '))}]</div>` : ''}
+      </div>
+    `).join('');
+  }
+
+  const top = state.top_queries || [];
+  const topEl = document.getElementById('topBody');
+  if (top.length === 0) {
+    topEl.innerHTML = '<tr><td colspan="4" class="empty">No queries yet.</td></tr>';
+  } else {
+    topEl.innerHTML = top.slice(0, 12).map(q => `
+      <tr>
+        <td class="mono">${q.count}${q.blocked_count ? ` <span style="color:var(--red)">(${q.blocked_count}✗)</span>` : ''}</td>
+        <td class="mono">${Number(q.total_ms || 0).toFixed(2)}</td>
+        <td class="mono">${Number(q.p95_ms || 0).toFixed(2)}</td>
+        <td class="mono" style="word-break:break-word">${esc(q.fingerprint)}</td>
+      </tr>
+    `).join('');
+  }
+}
+
+async function refresh() {
+  const res = await fetch('/api/state');
+  if (res.ok) {
+    state = await res.json();
+    render();
+  }
+}
+
+document.getElementById('modeGroup').addEventListener('click', async e => {
+  const btn = e.target.closest('.mode-btn');
+  if (!btn) return;
+  const res = await fetch('/api/mode', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: btn.dataset.mode })
+  });
+  if (res.ok) refresh();
+});
+
+document.getElementById('resetBtn').addEventListener('click', async () => {
+  await fetch('/api/reset', { method: 'POST' });
+  refresh();
+});
+
+document.getElementById('filters').addEventListener('click', e => {
+  const btn = e.target.closest('.pill');
+  if (!btn) return;
+  filter = btn.dataset.filter;
+  document.querySelectorAll('.pill').forEach(p => p.classList.toggle('active', p === btn));
+  render();
+});
+
+refresh();
+const es = new EventSource('/api/events');
+es.onmessage = () => refresh();
+es.onerror = () => { document.getElementById('liveDot').style.background = '#f59e0b'; };
+</script>
+</body>
+</html>

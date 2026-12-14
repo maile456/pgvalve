@@ -1,0 +1,21 @@
+# Compiled binaries
+/pgvalve
+/pgvalve.exe
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Local reports & configs
+*.sarif
+coverage.txt
+.env
+.env.*
+
+# IDE / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
